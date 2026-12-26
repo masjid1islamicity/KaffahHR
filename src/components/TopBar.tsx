@@ -20,6 +20,7 @@ const MODULE_TITLES: Record<ModuleKey, string> = {
   training: 'Pendidikan, Pelatihan & ROI SDM',
   talent: 'Operasional SDM & Talenta Strategis',
   culture: 'Budaya Islamicity Kaffah & Kepemimpinan',
+  regional: 'Islamicity Performance Index (Kota & Kecamatan)',
   business: 'Manajemen Bisnis, Kewirausahaan & Inovasi',
   platform: 'Integrasi API, Keamanan Siber & Langganan',
 };

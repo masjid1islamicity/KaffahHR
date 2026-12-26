@@ -1,9 +1,11 @@
 import {
   Activity,
+  Bot,
   Briefcase,
   Compass,
   GraduationCap,
   Layers,
+  MapPin,
   ServerCog,
   Users,
   X,
@@ -19,6 +21,7 @@ interface SidebarProps {
   onCloseMobile: () => void;
   activePlanName: string;
   offlineQueueCount: number;
+  onOpenAssistant: () => void;
 }
 
 const NAV_ITEMS: Array<{
@@ -30,6 +33,7 @@ const NAV_ITEMS: Array<{
   { key: 'training', label: 'Diklat & ROI SDM', icon: GraduationCap },
   { key: 'talent', label: 'Operasional & Talenta', icon: Users },
   { key: 'culture', label: 'Budaya & Kepemimpinan', icon: Compass },
+  { key: 'regional', label: 'Indeks Wilayah (IPI)', icon: MapPin },
   { key: 'business', label: 'Bisnis & Kewirausahaan', icon: Briefcase },
   { key: 'platform', label: 'API, Keamanan & Paket', icon: ServerCog },
 ];
@@ -41,6 +45,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onCloseMobile,
   activePlanName,
   offlineQueueCount,
+  onOpenAssistant,
 }) => {
   const handleSelect = (key: ModuleKey) => {
     onSelectModule(key);
@@ -104,6 +109,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
       </div>
 
       <div className="space-y-3 border-t border-slate-200 pt-4 dark:border-slate-800">
+        <button
+          type="button"
+          onClick={() => {
+            onOpenAssistant();
+            onCloseMobile();
+          }}
+          className="flex min-h-[42px] w-full items-center gap-3 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm font-medium text-emerald-800 transition-colors hover:bg-emerald-100 dark:border-emerald-900/60 dark:bg-emerald-950/50 dark:text-emerald-300 dark:hover:bg-emerald-950/80"
+        >
+          <Bot className="h-4 w-4 shrink-0 text-emerald-700 dark:text-emerald-400" />
+          <span className="truncate whitespace-nowrap">Asisten KaffahHR</span>
+        </button>
+
         {offlineQueueCount > 0 && (
           <button
             type="button"

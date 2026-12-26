@@ -1,9 +1,21 @@
-import { CheckCircle2, Mic, MicOff, Search, Trash2, UserPlus, X } from 'lucide-react';
+import {
+  CheckCircle2,
+  Grid2x2,
+  Mic,
+  MicOff,
+  Search,
+  Trash2,
+  UserPlus,
+  Users,
+  X,
+} from 'lucide-react';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSpeechRecognition } from '../../hooks/useSpeechRecognition';
-import type { TalentMember } from '../../types';
+import type { SatfEvaluationRecord, TalentMember } from '../../types';
+import { ensureTalentSatf, SATF_DIMENSIONS } from '../../utils/satfCompetency';
 import { AIPanel } from '../AIPanel';
 import { AvatarWithFallback } from '../AvatarWithFallback';
+import { SatfCompetencyMatrix } from '../SatfCompetencyMatrix';
 
 interface TalentOperationsViewProps {
   talents: TalentMember[];
@@ -15,6 +27,7 @@ interface TalentOperationsViewProps {
     monthlySalaryMillion: number,
     workEthicNotes?: string
   ) => void;
+  onSaveSatfEvaluation: (talentId: string, record: SatfEvaluationRecord) => void;
   onCompleteEvaluation?: (id: string) => void;
   focusedTalentId?: string | null;
   isOnline: boolean;
@@ -24,10 +37,12 @@ export const TalentOperationsView: React.FC<TalentOperationsViewProps> = ({
   talents,
   onAddTalent,
   onUpdateTalentScore,
+  onSaveSatfEvaluation,
   onCompleteEvaluation,
   focusedTalentId,
   isOnline,
 }) => {
+  const [activeTab, setActiveTab] = useState<'list' | 'matrix'>('list');
   const [search, setSearch] = useState('');
   const [deptFilter, setDeptFilter] = useState('Semua');
   const [tierFilter, setTierFilter] = useState('Semua');
@@ -155,6 +170,57 @@ export const TalentOperationsView: React.FC<TalentOperationsViewProps> = ({
 
   return (
     <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div
+          role="tablist"
+          aria-label="Tampilan Manajemen Talenta"
+          className="inline-flex rounded-xl border border-slate-200 bg-white p-1 dark:border-slate-800 dark:bg-slate-900"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'list'}
+            onClick={() => setActiveTab('list')}
+            className={`inline-flex min-h-[38px] items-center gap-2 rounded-lg px-3.5 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors ${
+              activeTab === 'list'
+                ? 'bg-emerald-700 text-white dark:bg-emerald-600'
+                : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
+            }`}
+          >
+            <Users className="h-3.5 w-3.5" />
+            Daftar & Profil Talenta
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'matrix'}
+            onClick={() => setActiveTab('matrix')}
+            className={`inline-flex min-h-[38px] items-center gap-2 rounded-lg px-3.5 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors ${
+              activeTab === 'matrix'
+                ? 'bg-emerald-700 text-white dark:bg-emerald-600'
+                : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
+            }`}
+          >
+            <Grid2x2 className="h-3.5 w-3.5" />
+            Matriks S-A-T-F
+          </button>
+        </div>
+
+        <p className="text-xs text-slate-500 dark:text-slate-400">
+          Evaluasi berkala nilai etika kerja Islami: Sidiq, Amanah, Tabligh, Fathonah
+        </p>
+      </div>
+
+      {activeTab === 'matrix' ? (
+        <SatfCompetencyMatrix
+          talents={talents}
+          selectedTalentId={selectedTalent?.id ?? talents[0]?.id ?? ''}
+          onSelectTalent={setSelectedId}
+          onSaveEvaluation={onSaveSatfEvaluation}
+        />
+      ) : (
+      <>
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <div className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
           <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
@@ -496,6 +562,37 @@ export const TalentOperationsView: React.FC<TalentOperationsViewProps> = ({
                   </p>
                 </div>
               </div>
+
+              <div className="space-y-2.5 border-t border-slate-200 pt-4 dark:border-slate-800">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-slate-800 dark:text-slate-100">
+                    Profil Nilai S-A-T-F
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('matrix')}
+                    className="text-[11px] font-semibold text-emerald-700 hover:underline dark:text-emerald-400"
+                  >
+                    Evaluasi Berkala &rarr;
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  {(() => {
+                    const scores = ensureTalentSatf(selectedTalent);
+                    return SATF_DIMENSIONS.map((dim) => (
+                      <div
+                        key={dim.key}
+                        className="flex items-center justify-between rounded-lg border border-slate-100 bg-slate-50 px-2.5 py-1.5 text-xs dark:border-slate-800 dark:bg-slate-950"
+                      >
+                        <span className="text-slate-600 dark:text-slate-400">{dim.label}</span>
+                        <span className="font-mono font-semibold tabular-nums text-slate-900 dark:text-white">
+                          {scores[dim.key]}
+                        </span>
+                      </div>
+                    ));
+                  })()}
+                </div>
+              </div>
             </div>
           ) : (
             <p className="text-sm text-slate-500">Pilih talenta dari tabel untuk melihat detail evaluasi.</p>
@@ -512,6 +609,8 @@ export const TalentOperationsView: React.FC<TalentOperationsViewProps> = ({
           isOnline={isOnline}
           contextData={{ talent: selectedTalent }}
         />
+      )}
+      </>
       )}
 
       {showAddModal && (

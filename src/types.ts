@@ -3,6 +3,7 @@ export type ModuleKey =
   | 'training'
   | 'talent'
   | 'culture'
+  | 'regional'
   | 'business'
   | 'platform';
 
@@ -18,6 +19,25 @@ export interface CompetencyAxis {
   axis: string;
   current: number;
   target: number;
+}
+
+export type IslamicValueKey = 'sidiq' | 'amanah' | 'tabligh' | 'fathonah';
+
+export interface SatfScores {
+  sidiq: number;
+  amanah: number;
+  tabligh: number;
+  fathonah: number;
+}
+
+export interface SatfEvaluationRecord {
+  id: string;
+  period: string;
+  evaluatedAt: string;
+  evaluator: string;
+  scores: SatfScores;
+  compositeScore: number;
+  notes: string;
 }
 
 export interface TalentMember {
@@ -37,6 +57,9 @@ export interface TalentMember {
   workEthicNotes: string;
   evaluationDueDate?: string;
   evaluationPending?: boolean;
+  satfScores?: SatfScores;
+  satfHistory?: SatfEvaluationRecord[];
+  lastEvaluationPeriod?: string;
 }
 
 export interface TrainingProgram {
@@ -148,7 +171,14 @@ export interface SubscriptionPlan {
 
 export interface OfflineQueueItem {
   id: string;
-  actionType: 'ADD_TALENT' | 'UPDATE_PERFORMANCE' | 'ADD_TRAINING' | 'ADD_INNOVATION' | 'SYNC_DEPARTMENT';
+  actionType:
+    | 'ADD_TALENT'
+    | 'UPDATE_PERFORMANCE'
+    | 'SAVE_SATF_EVALUATION'
+    | 'ADD_TRAINING'
+    | 'ADD_INNOVATION'
+    | 'UPDATE_IPI_DISTRICT'
+    | 'SYNC_DEPARTMENT';
   label: string;
   createdAt: string;
   payloadSummary: string;
@@ -166,3 +196,43 @@ export interface AIAnalysisResult {
     rationale: string;
   }>;
 }
+
+export interface AssistantMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  createdAt: string;
+  isOfflineLocal?: boolean;
+  suggestedModule?: ModuleKey;
+}
+
+export type IpiPillarKey = 'ekonomi' | 'hukum' | 'sdm' | 'sosial' | 'lingkungan';
+
+export interface IpiPillars {
+  ekonomi: number;
+  hukum: number;
+  sdm: number;
+  sosial: number;
+  lingkungan: number;
+}
+
+export interface IpiPeriodSnapshot {
+  period: string;
+  overallScore: number;
+  pillars: IpiPillars;
+  notes?: string;
+}
+
+export interface IpiDistrictRecord {
+  id: string;
+  province: string;
+  city: string;
+  district: string;
+  populationThousands: number;
+  branchUnits: number;
+  pillars: IpiPillars;
+  lastUpdatedPeriod: string;
+  history: IpiPeriodSnapshot[];
+  priorityNote: string;
+}
+

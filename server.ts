@@ -331,6 +331,95 @@ app.post('/api/ai/analyze', async (req, res) => {
   }
 });
 
+app.post('/api/ai/assistant', async (req, res) => {
+  const { message, history, contextData, activeModule } = req.body as {
+    message?: string;
+    history?: Array<{ role: 'user' | 'assistant'; content: string }>;
+    contextData?: Record<string, unknown>;
+    activeModule?: string;
+  };
+
+  if (!message || !message.trim()) {
+    res.status(400).json({ error: 'Pesan tidak boleh kosong.' });
+    return;
+  }
+
+  const ai = getGeminiClient();
+  if (!ai) {
+    res.status(503).json({
+      error:
+        'GEMINI_API_KEY belum terkonfigurasi di server. Silakan periksa panel Settings > Secrets untuk mengaktifkan Asisten KaffahHR.',
+    });
+    return;
+  }
+
+  const systemInstruction = `Anda adalah Asisten Virtual KaffahHR — penasihat eksekutif cerdas untuk manajemen sumber daya manusia berbasis kecerdasan buatan dan budaya organisasi Islamicity Kaffah.
+
+Pilar keahlian utama Anda:
+1. Manajemen Pendidikan & Pelatihan SDM (L&D sebagai investasi strategis jangka panjang, perhitungan ROI pelatihan & titik impas).
+2. Manajemen SDM Operasional (rekrutmen, seleksi, penilaian kinerja, kompensasi merit berbasis ERP).
+3. Pengelolaan Talenta Strategis (pemetaan suksesi, coaching, mitigasi risiko attrition).
+4. Budaya Organisasi Islamicity Kaffah (Shiddiq, Amanah, Fathanah, Tabligh; etos kerja Cerdas, Keras, Tuntas, Ikhlas) serta kepemimpinan & manajemen perubahan adaptif.
+5. Manajemen Bisnis, Kewirausahaan, Strategi Pemasaran, Inovasi Berkelanjutan, Kemitraan Ekosistem Digital, Integrasi API, Keamanan Siber, dan Mode Offline PWA.
+
+Aturan komunikasi:
+- Jawab dalam bahasa yang sama dengan pengguna (utamakan Bahasa Indonesia yang profesional, hangat, tegas, dan langsung pada inti).
+- Gunakan data aktual dari konteks organisasi yang disediakan. Jangan mengarang angka di luar konteks tanpa menandainya secara eksplisit sebagai proyeksi atau estimasi.
+- Susun jawaban secara ringkas dan mudah dipindai menggunakan poin-poin singkat bila sesuai, maksimal sekitar 4-6 poin padat.
+- Jika relevan, akhiri dengan satu saran modul KaffahHR yang dapat dibuka pengguna (Dasbor Prediktif, Diklat & ROI SDM, Operasional & Talenta, Budaya & Kepemimpinan, Bisnis & Kewirausahaan, atau API, Keamanan & Paket).
+
+Modul aktif pengguna saat ini: ${activeModule ?? 'overview'}.
+Ringkasan konteks data organisasi saat ini:
+${JSON.stringify(contextData ?? {}, null, 2)}`;
+
+  const sanitizedHistory = Array.isArray(history)
+    ? history
+        .filter((h) => (h.role === 'user' || h.role === 'assistant') && typeof h.content === 'string' && h.content.trim().length > 0)
+        .slice(-12)
+        .map((h) => ({
+          role: h.role === 'assistant' ? 'model' : 'user',
+          parts: [{ text: h.content.slice(0, 2000) }],
+        }))
+    : [];
+
+  res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('Connection', 'keep-alive');
+  res.flushHeaders?.();
+
+  const sendEvent = (eventName: string, data: Record<string, unknown>) => {
+    res.write(`event: ${eventName}\ndata: ${JSON.stringify(data)}\n\n`);
+  };
+
+  try {
+    const chat = ai.chats.create({
+      model: 'gemini-4-hydrogen',
+      history: sanitizedHistory,
+      config: {
+        systemInstruction,
+        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+      },
+    });
+
+    const stream = await chat.sendMessageStream({ message: message.trim() });
+
+    for await (const chunk of stream) {
+      const textChunk = chunk.text;
+      if (textChunk) {
+        sendEvent('chunk', { text: textChunk });
+      }
+    }
+
+    sendEvent('done', { generatedAt: new Date().toISOString() });
+    res.end();
+  } catch (err: unknown) {
+    const errMessage =
+      err instanceof Error ? err.message : 'Gagal menghubungi layanan Gemini AI.';
+    sendEvent('error', { error: errMessage });
+    res.end();
+  }
+});
+
 async function startServer() {
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');

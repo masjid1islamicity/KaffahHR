@@ -2,9 +2,12 @@ import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import type {
   DepartmentSyncRecord,
+  IpiDistrictRecord,
   TalentMember,
   TrainingProgram,
 } from '../types';
+import type { CityIpiAggregate } from './islamicityIndex';
+import { computeIpiScore, getDistrictDelta, getIpiTier } from './islamicityIndex';
 
 export interface RoiSimulationReportInput {
   inputMode: 'direct' | 'per_participant';
@@ -343,3 +346,197 @@ export function downloadTrainingRoiPDF(params: {
   const fileDate = new Date().toISOString().slice(0, 10);
   doc.save(`Laporan-ROI-Pelatihan-KaffahHR-${fileDate}.pdf`);
 }
+
+export function downloadSatfMatrixPDF(params: {
+  talents: TalentMember[];
+  periodLabel: string;
+  getRowScores: (talent: TalentMember) => {
+    sidiq: number;
+    amanah: number;
+    tabligh: number;
+    fathonah: number;
+    composite: number;
+    bandLabel: string;
+    deltaLabel: string;
+  };
+}) {
+  const { talents, periodLabel, getRowScores } = params;
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+
+  addReportHeader(
+    doc,
+    'Matriks Kompetensi Etika Kerja Islami (S-A-T-F)',
+    `Periode Evaluasi: ${periodLabel}`
+  );
+
+  const rows = talents.map((t) => ({ talent: t, ...getRowScores(t) }));
+  const count = Math.max(1, rows.length);
+  const avgSidiq = (rows.reduce((s, r) => s + r.sidiq, 0) / count).toFixed(1);
+  const avgAmanah = (rows.reduce((s, r) => s + r.amanah, 0) / count).toFixed(1);
+  const avgTabligh = (rows.reduce((s, r) => s + r.tabligh, 0) / count).toFixed(1);
+  const avgFathonah = (rows.reduce((s, r) => s + r.fathonah, 0) / count).toFixed(1);
+  const avgComposite = (rows.reduce((s, r) => s + r.composite, 0) / count).toFixed(1);
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(11);
+  doc.text('1. Ringkasan Rata-Rata Pilar Nilai S-A-T-F', 14, 38);
+
+  autoTable(doc, {
+    startY: 42,
+    head: [['Pilar Nilai', 'Rata-Rata Skor', 'Makna & Indikator Utama']],
+    body: [
+      ['Sidiq', `${avgSidiq}`, 'Kejujuran, transparansi data, dan integritas keputusan'],
+      ['Amanah', `${avgAmanah}`, 'Tanggung jawab tuntas, kerahasiaan, dan akuntabilitas SLA'],
+      ['Tabligh', `${avgTabligh}`, 'Komunikasi jernih, kolaborasi inklusif, dan coaching tim'],
+      ['Fathonah', `${avgFathonah}`, 'Kecerdasan analitis, inovasi, dan adaptasi teknologi'],
+      ['Skor Gabungan Kaffah', `${avgComposite}`, `Evaluasi ${rows.length} talenta periode ${periodLabel}`],
+    ],
+    theme: 'grid',
+    headStyles: { fillColor: [4, 120, 87], textColor: 255, fontSize: 9 },
+    bodyStyles: { fontSize: 8.5, textColor: [30, 41, 59] },
+    columnStyles: { 1: { halign: 'right' } },
+    margin: { left: 14, right: 14 },
+  });
+
+  const afterSummaryY =
+    (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 90;
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(11);
+  doc.text('2. Matriks Skor Kompetensi Berkala per Talenta', 14, afterSummaryY + 10);
+
+  autoTable(doc, {
+    startY: afterSummaryY + 14,
+    head: [['Nama & Departemen', 'Sidiq', 'Amanah', 'Tabligh', 'Fathonah', 'Total', 'Tren', 'Predikat']],
+    body: rows.map((r) => [
+      `${r.talent.name}\n${r.talent.department}`,
+      `${r.sidiq}`,
+      `${r.amanah}`,
+      `${r.tabligh}`,
+      `${r.fathonah}`,
+      `${r.composite}`,
+      r.deltaLabel,
+      r.bandLabel,
+    ]),
+    theme: 'striped',
+    headStyles: { fillColor: [15, 23, 42], textColor: 255, fontSize: 8.5 },
+    bodyStyles: { fontSize: 8, textColor: [30, 41, 59] },
+    columnStyles: {
+      1: { halign: 'right' },
+      2: { halign: 'right' },
+      3: { halign: 'right' },
+      4: { halign: 'right' },
+      5: { halign: 'right' },
+      6: { halign: 'center' },
+    },
+    margin: { left: 14, right: 14 },
+  });
+
+  addPageFooters(doc);
+  const fileDate = new Date().toISOString().slice(0, 10);
+  doc.save(`Matriks-Kompetensi-SATF-KaffahHR-${fileDate}.pdf`);
+}
+
+export function downloadIslamicityIndexPDF(params: {
+  scopeLabel: string;
+  cityAggregates: CityIpiAggregate[];
+  districts: IpiDistrictRecord[];
+}) {
+  const { scopeLabel, cityAggregates, districts } = params;
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+
+  addReportHeader(
+    doc,
+    'Laporan Islamicity Performance Index (IPI) Wilayah',
+    `Cakupan: ${scopeLabel}`
+  );
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(11);
+  doc.text('1. Peringkat Kota / Kabupaten', 14, 38);
+
+  autoTable(doc, {
+    startY: 42,
+    head: [['No', 'Kota / Kabupaten', 'Kec.', 'Eko', 'Hkm', 'SDM', 'Sos', 'Ling', 'Skor IPI', 'Predikat']],
+    body: cityAggregates.map((c, idx) => [
+      `${idx + 1}`,
+      `${c.city}\n${c.province}`,
+      `${c.districtCount}`,
+      c.pillars.ekonomi.toFixed(1),
+      c.pillars.hukum.toFixed(1),
+      c.pillars.sdm.toFixed(1),
+      c.pillars.sosial.toFixed(1),
+      c.pillars.lingkungan.toFixed(1),
+      c.overallScore.toFixed(1),
+      getIpiTier(c.overallScore).label,
+    ]),
+    theme: 'grid',
+    headStyles: { fillColor: [4, 120, 87], textColor: 255, fontSize: 8 },
+    bodyStyles: { fontSize: 7.5, textColor: [30, 41, 59] },
+    columnStyles: {
+      0: { halign: 'center', cellWidth: 8 },
+      2: { halign: 'right' },
+      3: { halign: 'right' },
+      4: { halign: 'right' },
+      5: { halign: 'right' },
+      6: { halign: 'right' },
+      7: { halign: 'right' },
+      8: { halign: 'right', fontStyle: 'bold' },
+    },
+    margin: { left: 14, right: 14 },
+  });
+
+  const afterCityY =
+    (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 110;
+  const startDistY = afterCityY > 210 ? 20 : afterCityY + 10;
+  if (afterCityY > 210) {
+    doc.addPage();
+  }
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(11);
+  doc.text('2. Rincian Indeks per Kecamatan', 14, startDistY);
+
+  const sortedDistricts = [...districts].sort(
+    (a, b) => computeIpiScore(b.pillars) - computeIpiScore(a.pillars)
+  );
+
+  autoTable(doc, {
+    startY: startDistY + 4,
+    head: [['Kecamatan & Kota', 'Eko', 'Hkm', 'SDM', 'Sos', 'Ling', 'IPI', 'Tren', 'Predikat']],
+    body: sortedDistricts.map((d) => {
+      const score = computeIpiScore(d.pillars);
+      const delta = getDistrictDelta(d);
+      return [
+        `${d.district}\n${d.city}`,
+        `${d.pillars.ekonomi}`,
+        `${d.pillars.hukum}`,
+        `${d.pillars.sdm}`,
+        `${d.pillars.sosial}`,
+        `${d.pillars.lingkungan}`,
+        score.toFixed(1),
+        delta === null ? '-' : delta > 0 ? `+${delta.toFixed(1)}` : delta.toFixed(1),
+        getIpiTier(score).label,
+      ];
+    }),
+    theme: 'striped',
+    headStyles: { fillColor: [15, 23, 42], textColor: 255, fontSize: 8 },
+    bodyStyles: { fontSize: 7.5, textColor: [30, 41, 59] },
+    columnStyles: {
+      1: { halign: 'right' },
+      2: { halign: 'right' },
+      3: { halign: 'right' },
+      4: { halign: 'right' },
+      5: { halign: 'right' },
+      6: { halign: 'right', fontStyle: 'bold' },
+      7: { halign: 'center' },
+    },
+    margin: { left: 14, right: 14 },
+  });
+
+  addPageFooters(doc);
+  const fileDate = new Date().toISOString().slice(0, 10);
+  doc.save(`Islamicity-Performance-Index-Wilayah-${fileDate}.pdf`);
+}
+
+

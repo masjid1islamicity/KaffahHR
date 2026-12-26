@@ -1,17 +1,21 @@
+import { Bot } from 'lucide-react';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { NotificationDrawer } from './components/NotificationDrawer';
 import { Sidebar } from './components/Sidebar';
 import { TopBar } from './components/TopBar';
+import { VirtualAssistantDrawer } from './components/VirtualAssistantDrawer';
 import { BusinessInnovationView } from './components/views/BusinessInnovationView';
 import { CultureLeadershipView } from './components/views/CultureLeadershipView';
 import { ExecutiveOverview } from './components/views/ExecutiveOverview';
 import { IntegrationPlatformView } from './components/views/IntegrationPlatformView';
+import { IslamicityIndexView } from './components/views/IslamicityIndexView';
 import { TalentOperationsView } from './components/views/TalentOperationsView';
 import { TrainingDevelopmentView } from './components/views/TrainingDevelopmentView';
 import {
   CULTURE_PILLARS,
   INITIAL_CHANGES,
   INITIAL_INNOVATIONS,
+  INITIAL_IPI_DISTRICTS,
   INITIAL_PARTNERSHIPS,
   INITIAL_TALENTS,
   INITIAL_TRAININGS,
@@ -19,12 +23,15 @@ import {
 } from './data/initialData';
 import { useOnlineStatus } from './hooks/useOnlineStatus';
 import type {
+  AssistantMessage,
   ChangeInitiative,
   DepartmentSyncRecord,
   InAppNotification,
   InnovationIdea,
+  IpiDistrictRecord,
   ModuleKey,
   OfflineQueueItem,
+  SatfEvaluationRecord,
   SubscriptionPlan,
   SyncLogItem,
   TalentMember,
@@ -47,6 +54,8 @@ interface PersistedWorkspace {
   readNotificationIds: string[];
   dismissedNotificationIds: string[];
   dailyDigestEnabled: boolean;
+  assistantMessages: AssistantMessage[];
+  ipiDistricts: IpiDistrictRecord[];
 }
 
 const DEFAULT_DEPARTMENTS: DepartmentSyncRecord[] = [
@@ -130,6 +139,11 @@ function loadWorkspace(): PersistedWorkspace {
         readNotificationIds: parsed.readNotificationIds ?? [],
         dismissedNotificationIds: parsed.dismissedNotificationIds ?? [],
         dailyDigestEnabled: parsed.dailyDigestEnabled ?? true,
+        assistantMessages: Array.isArray(parsed.assistantMessages) ? parsed.assistantMessages : [],
+        ipiDistricts:
+          Array.isArray(parsed.ipiDistricts) && parsed.ipiDistricts.length > 0
+            ? parsed.ipiDistricts
+            : INITIAL_IPI_DISTRICTS,
       };
     }
   } catch {
@@ -149,6 +163,8 @@ function loadWorkspace(): PersistedWorkspace {
     readNotificationIds: [],
     dismissedNotificationIds: [],
     dailyDigestEnabled: true,
+    assistantMessages: [],
+    ipiDistricts: INITIAL_IPI_DISTRICTS,
   };
 }
 
@@ -158,6 +174,7 @@ export default function App() {
   const [activeModule, setActiveModule] = useState<ModuleKey>('overview');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [notificationDrawerOpen, setNotificationDrawerOpen] = useState(false);
+  const [assistantOpen, setAssistantOpen] = useState(false);
   const [focusedTalentId, setFocusedTalentId] = useState<string | null>(null);
   const [isDark, setIsDark] = useState<boolean>(initial.isDark);
 
@@ -174,6 +191,10 @@ export default function App() {
     initial.dismissedNotificationIds
   );
   const [dailyDigestEnabled, setDailyDigestEnabled] = useState<boolean>(initial.dailyDigestEnabled);
+  const [assistantMessages, setAssistantMessages] = useState<AssistantMessage[]>(
+    initial.assistantMessages
+  );
+  const [ipiDistricts, setIpiDistricts] = useState<IpiDistrictRecord[]>(initial.ipiDistricts);
 
   const [isSyncing, setIsSyncing] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -209,6 +230,8 @@ export default function App() {
         readNotificationIds,
         dismissedNotificationIds,
         dailyDigestEnabled,
+        assistantMessages,
+        ipiDistricts,
       };
       localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
     } catch {
@@ -227,6 +250,8 @@ export default function App() {
     readNotificationIds,
     dismissedNotificationIds,
     dailyDigestEnabled,
+    assistantMessages,
+    ipiDistricts,
   ]);
 
   const fetchDepartmentStatus = useCallback(async () => {
@@ -334,6 +359,14 @@ export default function App() {
     const newItem: TalentMember = {
       ...talent,
       id: `tal-${Date.now()}`,
+      lastEvaluationPeriod: talent.lastEvaluationPeriod ?? 'Q4 2026',
+      satfScores: talent.satfScores ?? {
+        sidiq: talent.kaffahScore,
+        amanah: talent.kaffahScore,
+        tabligh: talent.kaffahScore,
+        fathonah: talent.kaffahScore,
+      },
+      satfHistory: talent.satfHistory ?? [],
     };
     setTalents((prev) => [newItem, ...prev]);
     queueOfflineChange('ADD_TALENT', 'Talenta Baru', `${newItem.name} (${newItem.department})`);
@@ -439,6 +472,52 @@ export default function App() {
     setNotificationDrawerOpen(false);
   };
 
+  const handleSaveSatfEvaluation = (talentId: string, record: SatfEvaluationRecord) => {
+    const target = talents.find((t) => t.id === talentId);
+    setTalents((prev) =>
+      prev.map((t) => {
+        if (t.id !== talentId) return t;
+        const existingHistory = (t.satfHistory ?? []).filter((h) => h.period !== record.period);
+        const nextHistory = [record, ...existingHistory].sort(
+          (a, b) => new Date(b.evaluatedAt).getTime() - new Date(a.evaluatedAt).getTime()
+        );
+        const nextKaffah = record.compositeScore;
+        const potentialTier: TalentMember['potentialTier'] =
+          t.performanceScore >= 88 && nextKaffah >= 90
+            ? 'Siap Suksesi'
+            : t.performanceScore >= 80
+              ? 'Talenta Inti'
+              : 'Perlu Akselerasi';
+        const attritionRisk: TalentMember['attritionRisk'] =
+          t.performanceScore < 80 ? 'Tinggi' : nextKaffah < 85 ? 'Sedang' : 'Rendah';
+
+        return {
+          ...t,
+          kaffahScore: nextKaffah,
+          potentialTier,
+          attritionRisk,
+          satfScores: record.scores,
+          satfHistory: nextHistory,
+          lastEvaluationPeriod: record.period,
+          evaluationPending: false,
+        };
+      })
+    );
+
+    const notifId = `notif-tal-${talentId}`;
+    setDismissedNotificationIds((prev) => (prev.includes(notifId) ? prev : [...prev, notifId]));
+    queueOfflineChange(
+      'SAVE_SATF_EVALUATION',
+      `Evaluasi S-A-T-F ${record.period}`,
+      `${target?.name ?? talentId} · Skor ${record.compositeScore}`
+    );
+    if (isOnline) {
+      showToast(
+        `Evaluasi S-A-T-F ${record.period} untuk ${target?.name ?? 'talenta'} tersimpan (Skor ${record.compositeScore}).`
+      );
+    }
+  };
+
   const handleCompleteTalentEvaluation = (id: string) => {
     setTalents((prev) =>
       prev.map((t) =>
@@ -468,6 +547,7 @@ export default function App() {
         onCloseMobile={() => setMobileMenuOpen(false)}
         activePlanName={activePlan.name}
         offlineQueueCount={offlineQueue.length}
+        onOpenAssistant={() => setAssistantOpen(true)}
       />
 
       <div className="flex min-w-0 flex-1 flex-col">
@@ -510,6 +590,7 @@ export default function App() {
               talents={talents}
               onAddTalent={handleAddTalent}
               onUpdateTalentScore={handleUpdateTalentScore}
+              onSaveSatfEvaluation={handleSaveSatfEvaluation}
               onCompleteEvaluation={handleCompleteTalentEvaluation}
               focusedTalentId={focusedTalentId}
               isOnline={isOnline}
@@ -521,6 +602,46 @@ export default function App() {
               pillars={CULTURE_PILLARS}
               changes={changes}
               onUpdateChangeReadiness={handleUpdateChangeReadiness}
+              isOnline={isOnline}
+            />
+          )}
+
+          {activeModule === 'regional' && (
+            <IslamicityIndexView
+              districts={ipiDistricts}
+              onSaveDistrict={(updated) => {
+                setIpiDistricts((prev) => prev.map((d) => (d.id === updated.id ? updated : d)));
+                queueOfflineChange(
+                  'UPDATE_IPI_DISTRICT',
+                  `Pembaruan IPI Kec. ${updated.district}`,
+                  `${updated.city} · Skor diperbarui`
+                );
+                if (isOnline) {
+                  showToast(`IPI Kec. ${updated.district} (${updated.city}) diperbarui.`);
+                }
+              }}
+              onAddDistrict={(newRec) => {
+                const created: IpiDistrictRecord = {
+                  ...newRec,
+                  id: `ipi-${Date.now()}`,
+                };
+                setIpiDistricts((prev) => [created, ...prev]);
+                queueOfflineChange(
+                  'UPDATE_IPI_DISTRICT',
+                  `Wilayah Baru Kec. ${created.district}`,
+                  `${created.city}, ${created.province}`
+                );
+                if (isOnline) {
+                  showToast(`Wilayah Kec. ${created.district} (${created.city}) ditambahkan.`);
+                }
+              }}
+              onDeleteDistrict={(id) => {
+                const target = ipiDistricts.find((d) => d.id === id);
+                setIpiDistricts((prev) => prev.filter((d) => d.id !== id));
+                if (target) {
+                  showToast(`Wilayah Kec. ${target.district} dihapus dari daftar.`);
+                }
+              }}
               isOnline={isOnline}
             />
           )}
@@ -569,11 +690,40 @@ export default function App() {
         onActionNotification={handleActionNotification}
       />
 
+      <VirtualAssistantDrawer
+        open={assistantOpen}
+        onClose={() => setAssistantOpen(false)}
+        activeModule={activeModule}
+        onNavigateModule={setActiveModule}
+        talents={talents}
+        trainings={trainings}
+        departments={departments}
+        changes={changes}
+        innovations={innovations}
+        pillars={CULTURE_PILLARS}
+        notifications={notifications}
+        messages={assistantMessages}
+        onMessagesChange={setAssistantMessages}
+        isOnline={isOnline}
+      />
+
+      {!assistantOpen && (
+        <button
+          type="button"
+          onClick={() => setAssistantOpen(true)}
+          aria-label="Buka Asisten KaffahHR"
+          className="fixed right-5 bottom-5 z-40 inline-flex h-12 items-center gap-2 rounded-full bg-emerald-700 px-4 text-sm font-medium text-white shadow-lg transition-colors hover:bg-emerald-800 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:ring-offset-2 dark:bg-emerald-600 dark:hover:bg-emerald-500 dark:focus:ring-offset-slate-950"
+        >
+          <Bot className="h-5 w-5 shrink-0" />
+          <span className="hidden whitespace-nowrap sm:inline">Asisten KaffahHR</span>
+        </button>
+      )}
+
       {toastMessage && (
         <div
           role="status"
           aria-live="polite"
-          className="fixed right-4 bottom-4 z-50 max-w-sm rounded-lg border border-slate-200 bg-white px-4 py-3 text-xs font-medium text-slate-900 shadow-lg dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+          className="fixed right-5 bottom-20 z-50 max-w-sm rounded-lg border border-slate-200 bg-white px-4 py-3 text-xs font-medium text-slate-900 shadow-lg dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
         >
           {toastMessage}
         </div>
